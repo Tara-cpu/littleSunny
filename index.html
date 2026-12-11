@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小太陽的像素彩虹草地</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #9cd9f7; font-family: "Microsoft JhengHei", sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; }
+    .top-right { position: fixed; top: 18px; right: 22px; z-index: 20; display: flex; gap: 8px; }
+    .pixel-btn {
+      background: #eed8a1; border: 3px solid #2a1e12; border-radius: 4px; padding: 6px 12px;
+      font-size: 0.85rem; font-weight: bold; color: #2a1e12; cursor: pointer;
+    }
+    .dock {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 20;
+      display: flex; gap: 8px; padding: 8px 12px; background: #e6c885; border: 4px solid #2a1e12;
+      border-radius: 6px; flex-wrap: wrap; justify-content: center;
+    }
+    .dock button {
+      border: 3px solid #2a1e12; background: #fff8e3; color: #2a1e12; padding: 8px 13px;
+      font-size: 0.88rem; font-weight: bold; cursor: pointer; border-radius: 3px;
+    }
+    .floating-whisper {
+      position: fixed; top: 18px; left: 22px; max-width: 280px;
+      background: #fffdf5; border: 3px solid #2a1e12; padding: 8px 12px;
+      border-radius: 4px; font-size: 0.85rem; color: #2a1e12; display: none; z-index: 15;
+    }
+    .floating-whisper.show { display: block; }
+    .note-modal {
+      position: fixed; inset: 0; background: rgba(30,24,18,0.45); display: none;
+      align-items: center; justify-content: center; z-index: 50; padding: 20px;
+    }
+    .note-modal.open { display: flex; }
+    .note-card {
+      background: #fffdf5; border: 4px solid #2a1e12; border-radius: 8px; padding: 18px;
+      width: 100%; max-width: 360px; color: #2a1e12;
+    }
+    .note-card textarea {
+      width: 100%; height: 76px; border: 3px solid #2a1e12; border-radius: 4px;
+      padding: 8px; font-size: 0.9rem; font-family: inherit; resize: none; margin-top: 8px;
+    }
+    .note-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    .note-actions button { border: 3px solid #2a1e12; padding: 6px 12px; font-weight: bold; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="floating-whisper" id="floatingWhisper"></div>
+
+  <div class="top-right">
+    <label class="pixel-btn" for="pick">🖼️ 換圖</label>
+    <input type="file" id="pick" accept="image/*" style="display:none" />
+    <button class="pixel-btn" id="soundBtn">🔔 鈴鐺聲：開</button>
+  </div>
+
+  <canvas id="c"></canvas>
+
+  <div class="dock">
+    <button id="btnCorn">🌽 丟黃色玉米</button>
+    <button id="btnToy">🎾 丟玩具球</button>
+    <button id="btnRoll">🐾 翻肚肚打滾</button>
+    <button id="btnSniff">🌼 搖頭撒嬌</button>
+    <button id="btnNote">💌 留一句話</button>
+  </div>
+
+  <div class="note-modal" id="noteModal">
+    <div class="note-card">
+      <h3>寫給小太陽的悄悄話</h3>
+      <textarea id="noteInput" placeholder="想念你的時候，在這裡留一句話..."></textarea>
+      <div class="note-actions">
+        <button id="closeModal" style="background:#e0d5c1;">先這樣</button>
+        <button id="saveNote" style="background:#f2b857;">留一句話</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const COLS = 5;
+    const ROWS = 2;
+    const WALK_COLS = [1, 2, 3, 4];
+    const DEFAULT_SPRITE_SRC = '2.png';
+
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let w = canvas.width = window.innerWidth || 800;
+    let h = canvas.height = window.innerHeight || 600;
+
+    let flowers = [];
+    function buildFlowers() {
+      const hz = h * 0.56;
+      flowers = [];
+      for (let i = 0; i < 20; i++) {
+        flowers.push({
+          x: 40 + ((i * 89 + 23) % Math.max(80, w - 80)),
+          y: hz + 36 + ((i * 47 + 15) % Math.max(40, h - hz - 105)),
+          color: i % 2 === 0 ? '#fffdf7' : '#ffd6e4'
+        });
+      }
+    }
+    buildFlowers();
+
+    window.addEventListener('resize', function() {
+      w = canvas.width = window.innerWidth || 800;
+      h = canvas.height = window.innerHeight || 600;
+      ctx.imageSmoothingEnabled = false;
+      buildFlowers();
+    });
+    ctx.imageSmoothingEnabled = false;
+
+    let img = null;
+    try { localStorage.removeItem('sunshine_5x2_img'); } catch (e) {}
+    const sprite = new Image();
+    sprite.onload = function() { img = sprite; };
+    sprite.src = DEFAULT_SPRITE_SRC;
+
+    document.getElementById('pick').addEventListener('change', function(e) {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = function(ev) {
+        const i = new Image();
+        i.onload = function() { img = i; };
+        i.src = ev.target.result;
+      };
+      r.readAsDataURL(f);
+    });
+
+    let soundOn = true;
+    let audioCtx = null;
+    function playBell(freq) {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const t = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.04, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+        osc.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.5);
+      } catch (e) {}
+    }
+
+    document.getElementById('soundBtn').addEventListener('click', function(e) {
+      e.stopPropagation();
+      soundOn = !soundOn;
+      e.target.textContent = soundOn ? '🔔 鈴鐺聲：開' : '🔕 鈴鐺聲：關';
+    });
+
+    let x = w * 0.5;
+    let y = h * 0.76;
+    let tx = w * 0.5;
+    let ty = h * 0.76;
+    let dir = 1;
+    let state = 'idle';
+    let timer = 120;
+    let walkIdx = 0;
+    let frameTick = 0;
+    let corn = null;
+    let toy = { x: w * 0.34, y: h * 0.80, chase: false };
+    let birds = [
+      { x: w * 0.18, y: h * 0.16, s: 0.45 },
+      { x: w * 0.65, y: h * 0.21, s: -0.4 }
+    ];
+    let car = { x: w * 0.25, dir: 1, speed: 1.2 };
+    let wheelAngle = 0;
+    let flyingNotes = [];
+
+    function spawnFlyingNote(text) {
+      flyingNotes.push({
+        text: text,
+        x: w * 0.25 + Math.random() * Math.max(80, w * 0.35),
+        y: h * 0.45,
+        vx: 0.65 + Math.random() * 0.35,
+        vy: -0.35,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 1,
+        age: 0
+      });
+    }
+
+    function drawFlyingNotes(t) {
+      for (let i = flyingNotes.length - 1; i >= 0; i--) {
+        const fn = flyingNotes[i];
+        fn.age++;
+        fn.x += fn.vx;
+        fn.y += fn.vy + Math.sin(t * 0.004 + fn.phase) * 0.45;
+
+        if (fn.age > 260 || fn.x > w + 120 || fn.y < -90) {
+          fn.alpha -= 0.025;
+        }
+        if (fn.alpha <= 0) {
+          flyingNotes.splice(i, 1);
+          continue;
+        }
+
+        const px = Math.round(fn.x);
+        const py = Math.round(fn.y);
+        const wingLift = Math.sin(t * 0.014 + fn.phase) * 5;
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, fn.alpha));
+
+        ctx.fillStyle = '#fffdf7';
+        ctx.beginPath();
+        ctx.moveTo(px - 12, py);
+        ctx.lineTo(px + 8, py - 4);
+        ctx.lineTo(px + 14, py - 9);
+        ctx.lineTo(px + 10, py + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#2a1e12';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffe8cc';
+        ctx.beginPath();
+        ctx.moveTo(px - 2, py - 2);
+        ctx.lineTo(px - 8, py - 12 + wingLift);
+        ctx.lineTo(px + 6, py - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const noteY = py + 16;
+        ctx.strokeStyle = '#6c584c';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px - 1, py + 2);
+        ctx.lineTo(px - 1, noteY);
+        ctx.stroke();
+
+        ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+        const shortText = fn.text.length > 14 ? fn.text.slice(0, 14) + '…' : fn.text;
+        const boxW = Math.max(46, ctx.measureText(shortText).width + 14);
+        const boxH = 18;
+
+        ctx.fillStyle = '#fff9db';
+        ctx.fillRect(Math.round(px - boxW / 2), noteY, boxW, boxH);
+        ctx.strokeStyle = '#2a1e12';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(Math.round(px - boxW / 2), noteY, boxW, boxH);
+
+        ctx.fillStyle = '#2a1e12';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(shortText, px, noteY + boxH / 2 + 0.5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawSunglassesSun() {
+      const sx = Math.round(w - Math.max(85, w * 0.11));
+      const sy = Math.round(Math.max(75, h * 0.14));
+      const r = 22;
+
+      ctx.save();
+      ctx.fillStyle = '#ffd43b';
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#2a1e12';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 墨鏡
+      ctx.fillStyle = '#2a1e12';
+      ctx.fillRect(sx - 17, sy - 6, 14, 9);
+      ctx.fillRect(sx + 3, sy - 6, 14, 9);
+      ctx.fillRect(sx - 3, sy - 4, 6, 3);
+      ctx.fillRect(sx - 20, sy - 5, 3, 2);
+      ctx.fillRect(sx + 17, sy - 5, 3, 2);
+
+      // 鏡片光澤
+      ctx.fillStyle = '#74c0fc';
+      ctx.fillRect(sx - 14, sy - 4, 4, 2);
+      ctx.fillRect(sx + 6, sy - 4, 4, 2);
+
+      // 開心微笑
+      ctx.strokeStyle = '#2a1e12';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy + 6, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawFerrisWheel(hz) {
+      const fx = Math.round(w * 0.22);
+      const fy = Math.round(hz - 42);
+      const rad = Math.max(36, Math.min(52, h * 0.08));
+      wheelAngle += 0.006;
+
+      ctx.save();
+      // 支架
+      ctx.strokeStyle = '#6c584c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(fx - rad * 0.65, hz + 4);
+      ctx.lineTo(fx, fy);
+      ctx.lineTo(fx + rad * 0.65, hz + 4);
+      ctx.stroke();
+
+      // 外圈
+      ctx.strokeStyle = '#ff8787';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(fx, fy, rad, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 輻條與車廂
+      const cabColors = ['#ff6b81', '#74c0fc', '#69db7c', '#ffd43b', '#b197fc', '#ffa94d'];
+      for (let i = 0; i < 6; i++) {
+        const a = wheelAngle + (i * Math.PI) / 3;
+        const cx = fx + Math.cos(a) * rad;
+        const cy = fy + Math.sin(a) * rad;
+
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(cx, cy);
+        ctx.stroke();
+
+        ctx.fillStyle = cabColors[i];
+        ctx.fillRect(Math.round(cx - 5), Math.round(cy - 3), 10, 7);
+        ctx.strokeStyle = '#2a1e12';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(Math.round(cx - 5), Math.round(cy - 3), 10, 7);
+      }
+
+      // 中心軸
+      ctx.fillStyle = '#ffd43b';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function pickSpot() {
+      const hz = h * 0.56;
+      tx = 80 + Math.random() * Math.max(80, w - 160);
+      ty = hz + 40 + Math.random() * Math.max(40, h - hz - 115);
+    }
+
+    function draw() {
+      try {
+        const t = performance.now();
+        const hz = h * 0.56;
+        ctx.fillStyle = '#9cd9f7';
+        ctx.fillRect(0, 0, w, hz);
+
+        drawSunglassesSun();
+
+        // 彩虹
+        const rainbow = ['#ff6b81', '#ffa94d', '#ffd43b', '#69db7c', '#74c0fc', '#b197fc'];
+        for (let i = 0; i < rainbow.length; i++) {
+          ctx.strokeStyle = rainbow[i];
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.ellipse(w * 0.5, hz, Math.max(30, w * 0.44 - i * 10), Math.max(30, h * 0.34 - i * 10), 0, Math.PI, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 小鳥
+        birds.forEach(function(b) {
+          b.x += b.s;
+          if (b.x > w + 30) b.x = -30;
+          if (b.x < -30) b.x = w + 30;
+          ctx.fillStyle = '#2a1e12';
+          ctx.fillRect(b.x - 4, b.y, 4, 2);
+          ctx.fillRect(b.x, b.y - 2, 2, 2);
+          ctx.fillRect(b.x + 2, b.y, 4, 2);
+        });
+
+        // 草地
+        ctx.fillStyle = '#8ad164';
+        ctx.fillRect(0, hz, w, h - hz);
+
+        drawFerrisWheel(hz);
+
+        // 一排聖誕樹＋大小禮物
+        const startX = Math.max(95, w * 0.36);
+        const endX = Math.max(startX + 120, w * 0.68);
+        const step = (endX - startX) / 3;
+        for (let i = 0; i < 4; i++) {
+          const txTree = Math.round(startX + step * i);
+          const tyTree = Math.round(hz + 10 + (i % 2) * 3);
+          ctx.fillStyle = '#8d5b3c';
+          ctx.fillRect(txTree - 4, tyTree - 8, 8, 10);
+          ctx.fillStyle = '#2f9e44';
+          ctx.fillRect(txTree - 18, tyTree - 24, 36, 16);
+          ctx.fillRect(txTree - 13, tyTree - 38, 26, 14);
+          ctx.fillRect(txTree - 8, tyTree - 50, 16, 12);
+          ctx.fillStyle = '#ffd43b';
+          ctx.fillRect(txTree - 3, tyTree - 56, 6, 6);
+          const blink = Math.sin(t * 0.006 + i) > 0;
+          ctx.fillStyle = blink ? '#ff6b81' : '#74c0fc';
+          ctx.fillRect(txTree - 8, tyTree - 20, 4, 4);
+        }
+
+        const gifts = [
+          { dx: -16, gw: 20, gh: 16, c: '#ff6b81', r: '#ffd43b' },
+          { dx: 14,  gw: 11, gh: 10, c: '#74c0fc', r: '#fff9db' },
+          { dx: 44,  gw: 22, gh: 18, c: '#ffd43b', r: '#ff6b6b' },
+          { dx: 76,  gw: 12, gh: 11, c: '#b197fc', r: '#69db7c' },
+          { dx: 108, gw: 18, gh: 15, c: '#ffa94d', r: '#fffdf7' }
+        ];
+        const gy = Math.round(hz + 14);
+        for (let i = 0; i < gifts.length; i++) {
+          const g = gifts[i];
+          const gx = Math.round(startX + g.dx);
+          ctx.fillStyle = g.c;
+          ctx.fillRect(gx - g.gw / 2, gy - g.gh, g.gw, g.gh);
+          ctx.fillStyle = g.r;
+          ctx.fillRect(gx - 2, gy - g.gh, 4, g.gh);
+        }
+
+        // 大房子
+        const hx = Math.round(Math.min(w - 105, Math.max(155, w * 0.84)));
+        const hy = Math.round(hz + 14);
+        ctx.fillStyle = '#fff0c2';
+        ctx.fillRect(hx - 46, hy - 44, 92, 46);
+        ctx.fillStyle = '#f26d5b';
+        ctx.fillRect(hx - 52, hy - 54, 104, 10);
+        ctx.fillRect(hx - 32, hy - 68, 64, 14);
+        ctx.fillStyle = '#c88a5b';
+        ctx.fillRect(hx - 10, hy - 22, 20, 24);
+        ctx.fillStyle = '#ffe066';
+        ctx.fillRect(hx - 36, hy - 30, 16, 16);
+        ctx.fillRect(hx + 20, hy - 30, 16, 16);
+
+        // 小汽車
+        const roadY = Math.round(hz + Math.min(34, (h - hz) * 0.11));
+        car.x += car.dir * car.speed;
+        if (car.x > w - 45) car.dir = -1;
+        if (car.x < 45) car.dir = 1;
+        ctx.fillStyle = '#ff6b6b';
+        ctx.fillRect(Math.round(car.x - 20), roadY - 14, 40, 10);
+        ctx.fillStyle = '#74c0fc';
+        ctx.fillRect(Math.round(car.x - 11), roadY - 22, 21, 8);
+        ctx.fillStyle = '#2a1e12';
+        ctx.fillRect(Math.round(car.x - 15), roadY - 4, 8, 6);
+        ctx.fillRect(Math.round(car.x + 7), roadY - 4, 8, 6);
+
+        // 熊貓玩偶
+        const px = Math.round(Math.min(w - 130, Math.max(90, w * 0.24)));
+        const py = Math.round(hz + Math.min(92, (h - hz) * 0.34));
+        ctx.fillStyle = '#2a1e12';
+        ctx.fillRect(px - 10, py - 24, 6, 6);
+        ctx.fillRect(px + 4, py - 24, 6, 6);
+        ctx.fillStyle = '#fffdf9';
+        ctx.fillRect(px - 9, py - 10, 18, 10);
+        ctx.fillRect(px - 10, py - 20, 20, 12);
+        ctx.fillStyle = '#2a1e12';
+        ctx.fillRect(px - 7, py - 16, 4, 4);
+        ctx.fillRect(px + 3, py - 16, 4, 4);
+        ctx.fillStyle = '#ff6b81';
+        ctx.fillRect(px - 4, py - 10, 8, 3);
+
+        // 放大且前後交錯的 SUNNY 木頭積木
+        const letters = ['S', 'U', 'N', 'N', 'Y'];
+        const bSize = 22;
+        const bStartX = Math.round(Math.min(w - 150, Math.max(60, w * 0.62)));
+        const bBaseY = Math.round(hz + Math.min(108, (h - hz) * 0.38));
+        ctx.font = 'bold 14px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let i = 0; i < letters.length; i++) {
+          const bx = bStartX + i * 24;
+          const by = bBaseY + (i % 2 === 0 ? -5 : 7);
+          ctx.fillStyle = i % 2 === 0 ? '#e3bc8c' : '#d4a373';
+          ctx.fillRect(bx, by - bSize, bSize, bSize);
+          ctx.strokeStyle = '#5c3d24';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx, by - bSize, bSize, bSize);
+          ctx.fillStyle = '#3b2412';
+          ctx.fillText(letters[i], bx + bSize / 2, by - bSize / 2 + 1);
+        }
+
+        // 草地小花
+        for (let i = 0; i < flowers.length; i++) {
+          const f = flowers[i];
+          ctx.fillStyle = f.color;
+          ctx.fillRect(f.x - 3, f.y - 1, 2, 2);
+          ctx.fillRect(f.x + 1, f.y - 1, 2, 2);
+          ctx.fillRect(f.x - 1, f.y - 3, 2, 2);
+          ctx.fillRect(f.x - 1, f.y + 1, 2, 2);
+          ctx.fillStyle = '#ffd147';
+          ctx.fillRect(f.x - 1, f.y - 1, 2, 2);
+        }
+
+        // 玩具球與玉米
+        ctx.fillStyle = '#ff6b81';
+        ctx.fillRect(toy.x - 6, toy.y - 6, 12, 12);
+        ctx.fillStyle = '#ffd43b';
+        ctx.fillRect(toy.x - 6, toy.y - 6, 6, 6);
+
+        if (corn) {
+          ctx.fillStyle = '#f1c40f';
+          ctx.fillRect(corn.x - 7, corn.y - 4, 14, 8);
+          tx = corn.x - dir * 16;
+          ty = corn.y;
+          if (Math.hypot(tx - x, ty - y) > 14) {
+            state = 'run';
+          } else {
+            corn = null;
+            state = 'shake';
+            timer = 130;
+            playBell(1560);
+          }
+        } else if (toy.chase) {
+          tx = toy.x - dir * 16;
+          ty = toy.y;
+          if (Math.hypot(tx - x, ty - y) > 14) {
+            state = 'run';
+          } else {
+            toy.chase = false;
+            state = 'shake';
+            timer = 130;
+            playBell(1480);
+          }
+        }
+
+        if (state === 'run') {
+          const dx = tx - x;
+          const dy = ty - y;
+          const dist = Math.hypot(dx, dy);
+          if (Math.abs(dx) > 1) dir = dx >= 0 ? 1 : -1;
+          if (dist > 6) {
+            x += (dx / dist) * 2.1;
+            y += (dy / dist) * 2.1;
+            frameTick++;
+            if (frameTick >= 8) {
+              walkIdx = (walkIdx + 1) % WALK_COLS.length;
+              frameTick = 0;
+            }
+          } else {
+            state = Math.random() < 0.5 ? 'idle' : 'shake';
+            timer = 120;
+          }
+        } else {
+          timer--;
+          if (timer <= 0) {
+            pickSpot();
+            state = 'run';
+            frameTick = 0;
+          }
+        }
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(dir, 1);
+        ctx.globalCompositeOperation = 'source-over';
+        if (img && img.width > 0 && img.height > 0) {
+          const sw = img.width / COLS;
+          const sh = img.height / ROWS;
+          let col = 0, row = 0;
+          if (state === 'run') { col = WALK_COLS[walkIdx]; row = 0; }
+          else if (state === 'roll') { col = 3; row = 1; }
+          else if (state === 'shake') { col = 4; row = 1; }
+          const dh = Math.min(w, h) * 0.24;
+          const dw = dh * (sw / sh);
+          ctx.drawImage(img, col * sw, row * sh, sw, sh, -dw / 2, -dh * 0.85, dw, dh);
+        } else {
+          ctx.fillStyle = '#1e1e1e';
+          ctx.fillRect(-18, -26, 36, 22);
+          ctx.fillRect(6, -40, 20, 18);
+          ctx.fillStyle = '#e74c3c';
+          ctx.fillRect(4, -24, 18, 5);
+        }
+        ctx.restore();
+
+        drawFlyingNotes(t);
+      } catch (err) {}
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+
+    canvas.addEventListener('pointerdown', function(e) {
+      tx = e.clientX;
+      ty = Math.max(h * 0.56 + 26, Math.min(h - 60, e.clientY));
+      corn = null;
+      toy.chase = false;
+      state = 'run';
+      playBell(1240);
+    });
+
+    document.getElementById('btnCorn').addEventListener('click', function(e) {
+      e.stopPropagation();
+      toy.chase = false;
+      corn = { x: 80 + Math.random() * Math.max(80, w - 160), y: h * 0.62 + Math.random() * Math.max(30, h * 0.24) };
+      playBell(1380);
+    });
+
+    document.getElementById('btnToy').addEventListener('click', function(e) {
+      e.stopPropagation();
+      corn = null;
+      toy.x = 80 + Math.random() * Math.max(80, w - 160);
+      toy.y = h * 0.62 + Math.random() * Math.max(30, h * 0.24);
+      toy.chase = true;
+      state = 'run';
+      playBell(1460);
+    });
+
+    document.getElementById('btnRoll').addEventListener('click', function(e) {
+      e.stopPropagation();
+      corn = null;
+      toy.chase = false;
+      state = 'roll';
+      timer = 150;
+      playBell(1560);
+    });
+
+    document.getElementById('btnSniff').addEventListener('click', function(e) {
+      e.stopPropagation();
+      corn = null;
+      toy.chase = false;
+      state = 'shake';
+      timer = 130;
+      playBell(1320);
+    });
+
+    const modal = document.getElementById('noteModal');
+    const input = document.getElementById('noteInput');
+    const whisper = document.getElementById('floatingWhisper');
+
+    function showLatestNote() {
+      try {
+        const list = JSON.parse(localStorage.getItem('sunshine_notes_v2') || '[]');
+        if (list.length) {
+          whisper.textContent = '💌 「' + list[0].text + '」';
+          whisper.classList.add('show');
+        }
+      } catch (e) {}
+    }
+
+    document.getElementById('btnNote').addEventListener('click', function(e) {
+      e.stopPropagation();
+      modal.classList.add('open');
+    });
+    document.getElementById('closeModal').addEventListener('click', function() {
+      modal.classList.remove('open');
+    });
+    document.getElementById('saveNote').addEventListener('click', function() {
+      const txt = input.value.trim();
+      if (!txt) return;
+      try {
+        const list = JSON.parse(localStorage.getItem('sunshine_notes_v2') || '[]');
+        list.unshift({ text: txt });
+        localStorage.setItem('sunshine_notes_v2', JSON.stringify(list.slice(0, 30)));
+      } catch (e) {}
+      input.value = '';
+      modal.classList.remove('open');
+      showLatestNote();
+      spawnFlyingNote(txt);
+      playBell(1520);
+    });
+    showLatestNote();
+  </script>
+</body>
+</html>
